@@ -1,0 +1,12 @@
+# gerados
+/build/
+/pale-timber
+__pycache__/
+# progresso e opções de quem joga
+save.dat
+options.dat
+# grandes demais para o repositório: vão no zip em Releases
+/assets/*
+!/assets/subtitles.tsv
+/windows/
+/trailer/pale-timber-trailer.mp4

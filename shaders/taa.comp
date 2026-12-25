@@ -1,0 +1,22 @@
+#version 460
+#include "common.glsl"
+// Junta amostras de vários quadros na resolução da tela. O alfa do histórico guarda quantas amostras cada pixel já tem:
+// pixel novo usa um filtro largo (borda lisa, sem degrau) e vai ganhando nitidez conforme acumula.
+layout(local_size_x=8,local_size_y=8) in; // a.x=hist a.y=out a.z=ND a.w=ND anterior
+vec3 tm(vec3 c){return c/(1.+lum(c)*F.exposure);}vec3 it(vec3 c){return c/max(1.-lum(c)*F.exposure,1e-3);}
+vec3 yc(vec3 c){return vec3(dot(c,vec3(.25,.5,.25)),dot(c,vec3(.5,0,-.5)),dot(c,vec3(-.25,.5,-.25)));}vec3 cy(vec3 c){float t=c.x-c.z;return vec3(t+c.y,c.x+c.z,t-c.y);}
+vec4 cat(int i,vec2 uv,vec2 s){vec2 p=uv*s,c=floor(p-.5)+.5,f=p-c;vec2 w0=f*(-.5+f*(1.-.5*f)),w1=1.+f*f*(-2.5+1.5*f),w2=f*(.5+f*(2.-1.5*f)),w3=f*f*(-.5+.5*f);vec2 w12=w1+w2,t0=(c-1.)/s,t3=(c+2.)/s,t12=(c+w2/w12)/s;
+ vec4 r=textureLod(simg[i],vec2(t12.x,t0.y),0.)*w12.x*w0.y+textureLod(simg[i],vec2(t0.x,t12.y),0.)*w0.x*w12.y+textureLod(simg[i],t12,0.)*w12.x*w12.y+textureLod(simg[i],vec2(t3.x,t12.y),0.)*w3.x*w12.y+textureLod(simg[i],vec2(t12.x,t3.y),0.)*w12.x*w3.y;return r/(w12.x*w0.y+w0.x*w12.y+w12.x*w12.y+w3.x*w12.y+w12.x*w3.y);}
+void main(){ivec2 px=ivec2(gl_GlobalInvocationID.xy);if(any(greaterThanEqual(px,F.ores)))return;vec2 R=vec2(F.rres),uv=(vec2(px)+.5)/vec2(F.ores),rp=uv*R;float sc=float(F.ores.x)/R.x;ivec2 cp=ivec2(floor(rp-F.jit));
+ vec3 mu=vec3(0),m2=vec3(0),s=vec3(0),b=vec3(0);float ws=0.,wb=0.,wk=0.,zb=1e9,zc=0.,dn=1e9;ivec2 bp=cp;
+ for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){ivec2 q=clamp(cp+ivec2(x,y),ivec2(0),F.rres-1);vec3 c=tm(imageLoad(img[HDR],q).rgb);vec2 d=(vec2(q)+.5+F.jit)-rp;float r2=dot(d,d),wl=exp(-r2*1.35),wh=exp(-r2*sc*sc*2.1);
+  b+=c*wl;wb+=wl;s+=c*wh;ws+=wh;vec3 k=yc(c);float g=exp(-r2*.55);mu+=k*g;m2+=k*k*g;wk+=g;float z=imageLoad(img[a.z],q).z;if(z<zb){zb=z;bp=q;}if(r2<dn){dn=r2;zc=z;}}
+ mu/=wk;vec3 sd=sqrt(max(m2/wk-mu*mu,0.));b/=wb;s=ws>1e-4?s/ws:b;
+ vec2 mv=imageLoad(img[MOT],bp).xy-(vec2(bp)+.5)/R,pu=uv+mv;vec3 o=b;float n=.35; // primeiro quadro do pixel: só o filtro largo
+ if(F.reset==0u&&all(greaterThan(pu,vec2(0)))&&all(lessThan(pu,vec2(1)))){vec4 H=cat(a.x,pu,vec2(F.ores));vec3 h=tm(max(H.rgb,0.));float ha=clamp(textureLod(simg[a.x],pu,0.).a,.05,16.),sp=length(mv*vec2(F.ores)),mo=clamp(sp*.12,0.,1.);
+  // o que estava na frente saiu: o histórico é de outra coisa
+  {vec3 d=camDir(uv);float ez;prevUV(F.pos+d*min(zb,9e3)/max(dot(d,F.fwd),.2),ez);float pz=0.;ivec2 pc=ivec2(pu*vec2(F.prres));for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++)pz=max(pz,imageLoad(img[a.w],clamp(pc+ivec2(x,y),ivec2(0),F.prres-1)).z);if(pz<ez*.88-.12)ha=.05;}
+  vec3 k=yc(h),g=sd*mix(1.9,1.15,mo)+1e-5,e=abs(k-mu)/g;float m=max(e.x,max(e.y,e.z)),cl=clamp((m-1.)*.55,0.,1.)*mix(.35,1.,mo);if(m>1.){k=mu+(k-mu)/m;ha*=mix(1.,.55,clamp((m-1.)*.6,0.,1.));}h=cy(k); // recorte em direção à média, sem mudar o matiz
+  ha=min(ha,mix(14.,7.,mo));float lk=max(1.-clamp(ha*.7,0.,1.),cl); // sombra que anda com a lanterna: usa o filtro largo em vez de um pixel duro
+  vec3 c=mix(s,b,lk);float w=mix(max(ws,.03),max(ws,.35),lk);o=(h*ha+c*w)/(ha+w);n=min(ha+w,14.);}
+ o=it(max(o,0.));if(any(isnan(o)))o=vec3(0);imageStore(img[a.y],px,vec4(o,n));}

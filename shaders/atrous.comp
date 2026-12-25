@@ -1,0 +1,8 @@
+#version 460
+#include "common.glsl"
+layout(local_size_x=8,local_size_y=8) in; // a.x=ND a.y=in a.z=out a.w=passo
+void main(){ivec2 px=ivec2(gl_GlobalInvocationID.xy);if(any(greaterThanEqual(px,F.rres)))return;vec4 c=imageLoad(img[a.y],px);vec4 nd=imageLoad(img[a.x],px);if(nd.z>9e3){imageStore(img[a.z],px,c);return;}
+ vec3 n=octd(nd.xy);float L=lum(c.rgb);float fl=imageLoad(img[ALB],px).a;bool fol=fl>.4&&fl<.6;float sl=mix(6.,1.5,clamp(c.a/24.,0.,1.));vec3 s=c.rgb;float w=1.;const float K[3]=float[](1.,.667,.1667);
+ for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){if(x==0&&y==0)continue;ivec2 q=px+ivec2(x,y)*a.w;if(any(lessThan(q,ivec2(0)))||any(greaterThanEqual(q,F.rres)))continue;vec4 e=imageLoad(img[a.x],q);vec3 v=imageLoad(img[a.y],q).rgb;
+  float wz=exp(-abs(e.z-nd.z)/(nd.z*.012*float(a.w)+.03));float wn=pow(max(dot(octd(e.xy),n),0.),fol?4.:28.);float wl=exp(-abs(lum(v)-L)/(sl*(L*.35+.0012)));float k=K[abs(x)]*K[abs(y)]*wz*wn*wl;s+=v*k;w+=k;}
+ imageStore(img[a.z],px,vec4(s/w,c.a));}

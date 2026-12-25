@@ -1,0 +1,15 @@
+#include "ui.hpp"
+#include <fstream>
+#include <cstring>
+#include <algorithm>
+static std::vector<uint8_t> dec(const std::string&s){std::vector<uint8_t> o;for(size_t i=0;i<s.size();i++){uint8_t c=s[i];if(c<128)o.push_back(c);else if(c<0xe0&&i+1<s.size()){o.push_back(((c&3)<<6)|(s[i+1]&63));i++;}else{o.push_back('-');while(i+1<s.size()&&((uint8_t)s[i+1]&0xc0)==0x80)i++;}}return o;}
+bool UI::load(const char*p){std::ifstream i(p,std::ios::binary);f.assign((std::istreambuf_iterator<char>(i)),{});if(f.size()<12)return false;uint32_t h[3];memcpy(h,f.data(),12);nf=h[0];aw=h[1];ah=h[2];atlas=f.data()+12+nf*(8+256*14);return true;}
+const UI::Gl*UI::gl(int n)const{return (const Gl*)(f.data()+12+n*(8+256*14)+8);}int UI::size(int n)const{uint32_t s;memcpy(&s,f.data()+12+n*(8+256*14),4);return s;}
+void UI::begin(uint32_t*bb,int w,int h){b=bb;W=w;H=h;memset(b,0,(size_t)W*H*4);}
+void UI::px(int x,int y,vec4 c){if(x<0||y<0||x>=W||y>=H||c.a<=.002f)return;uint8_t*d=(uint8_t*)&b[(size_t)y*W+x];float a=min(c.a,1.f);for(int i=0;i<3;i++)d[i]=(uint8_t)min(255.f,d[i]*(1-a)+c[i]*a*255);d[3]=(uint8_t)min(255.f,d[3]*(1-a)+a*255);}
+float UI::width(const std::string&s,int n,float sc)const{float w=0;for(auto c:dec(s))w+=gl(n)[c].adv*sc;return w;}
+float UI::text(float x,float y,const std::string&s,int n,vec4 c,float sc,int al,bool sh){float w=width(s,n,sc);if(al)x-=al==1?w*.5f:w;if(sh)text(x+1.5f,y+1.8f,s,n,vec4(0,0,0,c.a*.85f),sc,0,false);float q=sc*k(),X=x*k(),Y=y*k();for(auto ch:dec(s)){const Gl&g=gl(n)[ch];if(g.w){float x0=X+g.ox*q,y0=Y+g.oy*q;int W_=ceil(g.w*q)+1,H_=ceil(g.h*q)+1,ix=floor(x0),iy=floor(y0);float inv=1/q;int ss=q<.75f?2:1;for(int j=0;j<=H_;j++)for(int i=0;i<=W_;i++){float acc=0;for(int a=0;a<ss;a++)for(int bb=0;bb<ss;bb++){float u=(ix+i+(a+.5f)/ss-x0)*inv-.5f,v=(iy+j+(bb+.5f)/ss-y0)*inv-.5f;int iu=floor(u),iv=floor(v);float fu=u-iu,fv=v-iv;auto A=[&](int p,int r){return p<0||r<0||p>=g.w||r>=g.h?0.f:atlas[(g.y+r)*aw+g.x+p]/255.f;};acc+=mix(mix(A(iu,iv),A(iu+1,iv),fu),mix(A(iu,iv+1),A(iu+1,iv+1),fu),fv);}px(ix+i,iy+j,vec4(vec3(c),c.a*acc/(ss*ss)));}}X+=g.adv*q;}return w;}
+void UI::rect(float x,float y,float w,float h,vec4 c){for(int j=y*k();j<(y+h)*k();j++)for(int i=x*k();i<(x+w)*k();i++)px(i,j,c);}
+void UI::dot(vec2 p,float r,vec4 c){p*=k();r*=k();for(int j=p.y-r-1;j<=p.y+r+1;j++)for(int i=p.x-r-1;i<=p.x+r+1;i++){float a=clamp(r-length(vec2(i,j)-p)+.5f,0.f,1.f);px(i,j,vec4(vec3(c),c.a*a));}}
+void UI::line(vec2 a,vec2 e,float r,vec4 c){a*=k();e*=k();r*=k();vec2 d=e-a;float L=glm::dot(d,d);for(int j=min(a.y,e.y)-r-1;j<=max(a.y,e.y)+r+1;j++)for(int i=min(a.x,e.x)-r-1;i<=max(a.x,e.x)+r+1;i++){vec2 p(i,j);float t=L>0?clamp(glm::dot(p-a,d)/L,0.f,1.f):0;float q=clamp(r-length(p-a-d*t)+.5f,0.f,1.f);px(i,j,vec4(vec3(c),c.a*q));}}
+std::vector<std::string> UI::wrap(const std::string&s,int n,float w,float sc)const{std::vector<std::string> o;std::string l,t;auto fl=[&]{if(!l.empty()&&width(l+" "+t,n,sc)>w){o.push_back(l);l=t;}else l=l.empty()?t:l+" "+t;t.clear();};for(char c:s){if(c==' ')fl();else t+=c;}fl();o.push_back(l);return o;}

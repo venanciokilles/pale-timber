@@ -1,0 +1,12 @@
+#version 460
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_buffer_reference2 : require
+#extension GL_EXT_scalar_block_layout : require
+#extension GL_EXT_shader_explicit_arithmetic_types_int64 : require
+layout(local_size_x=64) in;struct Vtx{vec3 p;uint n,uv,c;};struct Sk{uint b,w;};
+layout(buffer_reference,scalar) readonly buffer VB{Vtx v[];};layout(buffer_reference,scalar) writeonly buffer VO{Vtx v[];};layout(buffer_reference,scalar) readonly buffer SB{Sk s[];};layout(buffer_reference,scalar) readonly buffer BB{vec4 m[];};
+layout(push_constant,scalar) uniform P{VB src;SB sk;VO dst;BB bn;uint n;};
+vec3 octd(vec2 e){vec3 n=vec3(e,1.-abs(e.x)-abs(e.y));if(n.z<0.)n.xy=(1.-abs(n.yx))*vec2(n.x>=0.?1.:-1.,n.y>=0.?1.:-1.);return normalize(n);}
+vec2 octe(vec3 n){n/=abs(n.x)+abs(n.y)+abs(n.z);return n.z>=0.?n.xy:(1.-abs(n.yx))*vec2(n.x>=0.?1.:-1.,n.y>=0.?1.:-1.);}
+void main(){uint i=gl_GlobalInvocationID.x;if(i>=n)return;Vtx v=src.v[i];Sk s=sk.s[i];vec4 w=unpackUnorm4x8(s.w);uvec4 b=(uvec4(s.b)>>uvec4(0,8,16,24))&255u;vec4 r0=vec4(0),r1=vec4(0),r2=vec4(0);for(int k=0;k<4;k++)if(w[k]>0.){uint j=b[k]*3u;r0+=bn.m[j]*w[k];r1+=bn.m[j+1u]*w[k];r2+=bn.m[j+2u]*w[k];}
+ vec4 p=vec4(v.p,1);v.p=vec3(dot(r0,p),dot(r1,p),dot(r2,p));vec3 q=octd(unpackSnorm2x16(v.n));q=normalize(vec3(dot(r0.xyz,q),dot(r1.xyz,q),dot(r2.xyz,q)));v.n=packSnorm2x16(octe(q));dst.v[i]=v;}

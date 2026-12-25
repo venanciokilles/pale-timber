@@ -1,0 +1,15 @@
+#version 460
+#include "common.glsl"
+layout(local_size_x=8,local_size_y=8) in; // a.x=ND atual a.y=ND anterior; b: IHin IHout VHin VHout
+void main(){ivec2 px=ivec2(gl_GlobalInvocationID.xy);if(any(greaterThanEqual(px,F.rres)))return;vec2 R=vec2(F.rres);
+ vec3 c=imageLoad(img[IRR],px).rgb;vec4 nd=imageLoad(img[a.x],px);vec2 m=imageLoad(img[MOT],px).xy;float flag=imageLoad(img[ALB],px).a;vec4 hs=vec4(0);float w=0.,ha=0.;
+ vec3 mu=vec3(0),m2=vec3(0);float n=0.;for(int y=-2;y<=2;y++)for(int x=-2;x<=2;x++){ivec2 q=clamp(px+ivec2(x,y),ivec2(0),F.rres-1);vec3 s=imageLoad(img[IRR],q).rgb;mu+=s;m2+=s*s;n++;}mu/=n;vec3 sd=sqrt(max(m2/n-mu*mu,0.));
+ if(F.reset==0u&&all(greaterThan(m,vec2(0)))&&all(lessThan(m,vec2(1)))){vec2 q=m*vec2(F.prres)-.5;ivec2 i=ivec2(floor(q));vec2 f=fract(q);vec3 N=octd(nd.xy);float tol=flag>.4&&flag<.6?.12:.035;
+  for(int k=0;k<4;k++){ivec2 o=ivec2(k&1,k>>1);ivec2 p=i+o;if(any(lessThan(p,ivec2(0)))||any(greaterThanEqual(p,F.prres)))continue;vec4 pn=imageLoad(img[a.y],p);float bw=(o.x==1?f.x:1.-f.x)*(o.y==1?f.y:1.-f.y);
+   if(abs(pn.z-nd.z)>tol*nd.z+.12)continue;if(flag<.4&&dot(octd(pn.xy),N)<.65)continue;hs+=imageLoad(img[b.x],p)*bw;ha+=imageLoad(img[a.z],p).r*bw;w+=bw;}}
+ float len=1.;vec3 o=min(c,mu+sd*3.);if(w>.05){hs/=w;len=min(hs.a+1.,flag>.9?10.:28.);vec3 h=clamp(hs.rgb,mu-sd*2.5-.0005,mu+sd*2.5+.0005);o=mix(mix(hs.rgb,h,.35),o,1./len);}
+ {float ao=imageLoad(img[19],px).r;if(w>.05)ao=mix(ha/w,ao,1./min(len,16.));imageStore(img[a.w],px,vec4(ao));}
+ imageStore(img[b.y],px,vec4(o,len));
+ vec4 v=vec4(0),v2=vec4(0);n=0.;for(int y=-2;y<=2;y++)for(int x=-2;x<=2;x++){vec4 s=imageLoad(img[VOL],clamp(px/2+ivec2(x,y),ivec2(0),F.rres/2-1));v+=s;v2+=s*s;n++;}v/=n;vec4 vs=sqrt(max(v2/n-v*v,0.));
+ vec3 d=camDir((vec2(px)+.5)/R);float z;vec2 vm=prevUV(F.pos+d*min(nd.z,9.),z);if(F.reset==0u&&all(greaterThan(vm,vec2(0)))&&all(lessThan(vm,vec2(1)))){vec4 h=textureLod(simg[b.z],clamp(vm*vec2(F.prres),vec2(.5),vec2(F.prres)-.5)/vec2(textureSize(simg[b.z],0)),0.);h=clamp(h,v-vs*1.6-1e-4,v+vs*1.6+1e-4);v=mix(h,v,.10);}
+ imageStore(img[b.w],px,v);}

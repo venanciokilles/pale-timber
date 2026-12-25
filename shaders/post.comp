@@ -1,0 +1,45 @@
+#version 460
+#include "common.glsl"
+#include "light.glsl"
+// câmera corporal: lente grande-angular, sensor pequeno em pouca luz, sem tratamento de cor
+layout(local_size_x=8,local_size_y=8) in; // a.x=taa a.y=ND
+vec3 bl(vec2 uv,float l){vec2 t=1./vec2(textureSize(simg[BLOOM],int(l)));return (textureLod(simg[BLOOM],uv+t*vec2(-.5,-.5),l).rgb+textureLod(simg[BLOOM],uv+t*vec2(.5,-.5),l).rgb+textureLod(simg[BLOOM],uv+t*vec2(-.5,.5),l).rgb+textureLod(simg[BLOOM],uv+t*vec2(.5,.5),l).rgb)*.25;}
+vec3 S(vec2 uv){return textureLod(simg[a.x],uv,0.).rgb;}
+// reamostragem nítida para a curva da lente (bilinear comum borra e deixa ver a grade)
+vec3 cubic(vec2 uv){vec2 s=vec2(F.ores),p=uv*s,c=floor(p-.5)+.5,f=p-c;vec2 w0=f*(-.5+f*(1.-.5*f)),w1=1.+f*f*(-2.5+1.5*f),w2=f*(.5+f*(2.-1.5*f)),w3=f*f*(-.5+.5*f);vec2 w12=w1+w2,t0=(c-1.)/s,t3=(c+2.)/s,t12=(c+w2/w12)/s;
+ return max((S(vec2(t12.x,t0.y))*w12.x*w0.y+S(vec2(t0.x,t12.y))*w0.x*w12.y+S(t12)*w12.x*w12.y+S(vec2(t3.x,t12.y))*w3.x*w12.y+S(vec2(t12.x,t3.y))*w12.x*w3.y)/(w12.x*w0.y+w0.x*w12.y+w12.x*w12.y+w3.x*w12.y+w12.x*w3.y),0.);}
+float curve(float x){x=max(x,0.);return (x*(2.51*x+.03))/(x*(2.43*x+.59)+.14);}
+uvec3 h3(ivec3 c){uvec3 v=uvec3(c)*1664525u+1013904223u;v.x+=v.y*v.z;v.y+=v.z*v.x;v.z+=v.x*v.y;v^=v>>16u;v.x+=v.y*v.z;v.y+=v.z*v.x;v.z+=v.x*v.y;return v;}
+// poeira, esporos, insetos e fibras flutuando; só aparecem onde a lanterna bate
+vec3 motes(vec3 ro,vec3 rd,float zmax){const float C=.21;vec3 wd=F.wind*.32+vec3(.055,-.018,.035)*F.time+vec3(sin(F.time*.31),sin(F.time*.23)*.5,cos(F.time*.27))*.10;vec3 o=(ro-wd)/C;ivec3 c=ivec3(floor(o));vec3 iv=1./(abs(rd)+1e-6);ivec3 st=ivec3(sign(rd));vec3 tn=(mix(o-floor(o),1.-(o-floor(o)),step(0.,rd)))*iv;vec3 s=vec3(0);float px=F.tanF*2./float(F.ores.y);
+ for(int i=0;i<36;i++){float t0=min(tn.x,min(tn.y,tn.z))*C;vec3 k=vec3(c);uvec3 hh=h3(c);float h=float(hh.x&1023u)/1024.;if(h<.80){vec3 r=vec3(hh>>10u)*(1./4194304.);vec3 q=(k+.25+.5*r)*C+wd-ro;float t=dot(q,rd);vec3 u=q-rd*t;if(t>.10&&dot(u,u)<.0074){q+=.18*C*sin(F.time*(.5+r.yzx*1.3)+r*40.);t=dot(q,rd);if(t>.16&&t<zmax&&dot(q-rd*t,q-rd*t)<4e-4){
+   float R=h<.03?.0034:mix(.00030,.0021,r.x*r.x*r.x*r.x);vec3 e=q-rd*t;if(h<.03){float an=F.time*(1.+r.y*2.)+r.z*6.;vec3 ax=vec3(cos(an),sin(an*.7),sin(an));e-=ax*clamp(dot(e,ax),-.008,.008);R=.0009;}
+   float bk=.0034*abs(1.-t/1.9);float W=sqrt(R*R+bk*bk+px*px*t*t*.75);float d=length(e)/W;if(d<2.3){float a=exp(-d*d*1.15)*smoothstep(2.3,1.7,d)*1.15*min(R*R/(W*W)*2.4,1.)*(.12+.55*r.y*r.y);vec3 l;float dl;vec3 L=flash(q+ro,l,dl);s+=L*a*(.05+.22*pow(max(dot(-l,-rd)*.5+.5,0.),3.))*smoothstep(5.,3.2,t);}}}}
+  if(t0>min(zmax,5.))break;if(tn.x<tn.y&&tn.x<tn.z){c.x+=st.x;tn.x+=iv.x;}else if(tn.y<tn.z){c.y+=st.y;tn.y+=iv.y;}else{c.z+=st.z;tn.z+=iv.z;}}
+ return s;}
+// garoa: riscos de gota em camadas de distância, só onde há luz
+vec3 rainS(vec3 ro,vec3 rd,float zmax){vec3 s=vec3(0);float el=1.-smoothstep(.55,.92,abs(rd.y));if(el<=0.)return s;float az=atan(rd.x,rd.z),px=F.tanF*2./float(F.ores.y);
+ for(int i=0;i<7;i++){float t=.42*pow(1.55,float(i));if(t>zmax)break;vec3 l;float dl;vec3 P=ro+rd*t;vec3 L=flash(P,l,dl);if(lum(L)<.02)continue;float cw=.050+.012*float(i),H=.62;float u=az*t/cw+(P.y-ro.y)*F.wind.x*.05/cw;float cx=floor(u);float o=h31(vec3(cx,float(i)*7.,1.));float v=(P.y+F.time*(6.2+o*1.6))/H+o*9.;vec3 id=vec3(cx,floor(v),float(i)*3.+9.);float h=h31(id);if(h>F.rain*.34)continue;
+  float x=(fract(u)-.5-(h31(id+5.)-.5)*.7)*cw,R=.00042,W=sqrt(R*R+px*px*t*t*.5+pow(.0022*abs(1.-t/2.2),2.));float len=.09+.10*h31(id+8.),y=fract(v)*H;float a=exp(-x*x/(W*W))*smoothstep(0.,.03,y)*smoothstep(len,len*.35,y)*min(R/W*1.6,1.);s+=L*a*(.035+.20*pow(max(dot(l,rd)*.5+.5,0.),4.));}
+ return s*el;}
+// gotas e poeira na lente: só entortam a imagem, não pintam nada por cima
+vec2 dropsL(vec2 uv,out float m){m=0.;vec2 r=vec2(0);vec2 asp=vec2(F.aspect,1.);for(int k=0;k<2;k++){float N=k==0?6.:15.;vec2 p=uv*asp*N;vec2 c=floor(p);float o=h31(vec3(c,3.+float(k)));float life=F.time/(14.+o*18.)+o;float h=h31(vec3(c,floor(life)+7.));if(h>F.lens*(k==0?.20:.30))continue;float a=fract(life);vec2 q=(vec2(h31(vec3(c,floor(life)+1.)),h31(vec3(c,floor(life)+2.)))-.5)*.5;float R=(.10+.20*o)*(1.-a*.5);vec2 d=fract(p)-.5-q;d.y*=.86;float l=length(d+.05*vec2(sin(d.y*19.+o*9.),sin(d.x*17.)));if(l<R){float e=l/R;r-=d/N*(1.-e*e*.6)*1.5/asp;m=max(m,smoothstep(1.,.75,e));}}return r;}
+void main(){ivec2 px=ivec2(gl_GlobalInvocationID.xy);if(any(greaterThanEqual(px,F.ores)))return;vec2 R=vec2(F.ores);vec2 uv=(vec2(px)+.5)/R;
+ vec2 asp=vec2(R.x/R.y,1.);float rc=dot(asp,asp)*.25;vec2 c=uv-.5;float r2=dot(c*asp,c*asp)/rc;const float K=.30;float st=F.statik;
+ if(st>.01){float tk=floor(F.time*18.);float b=h31(vec3(floor(uv*vec2(12.,20.)),tk));if(b>1.-.10*st)c.x+=(h31(vec3(floor(uv.y*20.),tk,5.))-.5)*.06*st;} // blocos perdidos
+ c*=1.-.0065*F.pulse;float dm=0.;vec2 q=.5+c*(1.+K*r2)/(1.+K);if(F.lens>.01){vec2 dq=dropsL(uv,dm);q=clamp(q+dq,.001,.999);}float ca=.0016*r2;vec2 dr=c*ca;vec3 c0=S(q),col=max(cubic(q)+vec3(S(q+dr).r-c0.r,0.,S(q-dr).b-c0.b),0.);
+ vec2 p1=1./R;vec3 n1=S(q+vec2(p1.x,0)),n2=S(q-vec2(p1.x,0)),n3=S(q+vec2(0,p1.y)),n4=S(q-vec2(0,p1.y)),lo=min(min(n1,n2),min(n3,n4)),hi=max(max(n1,n2),max(n3,n4));{float k=.62*smoothstep(1.5,7.,textureLod(simg[a.x],q,0.).a)*(1.-clamp((lum(hi)-lum(lo))/(lum(hi)+lum(lo)+1e-4),0.,1.)*.75);col=clamp(col+(col-(n1+n2+n3+n4)*.25)*k,min(lo,col),max(hi,col));} // nitidez que nunca passa dos vizinhos: sem halo nem serrilhado
+ float z=imageLoad(img[a.y],clamp(ivec2(q*vec2(F.rres)),ivec2(0),F.rres-1)).z;vec3 rd=camDir(q);if(F.flPow>.05){float zm=z/max(dot(rd,F.fwd),.2),m=0.;vec3 l;float dl;for(int i=0;i<4;i++){float t=.22*pow(2.6,float(i));if(t<zm)m=max(m,lum(flash(F.pos+rd*t,l,dl)));}if(m*F.exposure>.09)col+=motes(F.pos,rd,zm);if(m*F.exposure>.02){if(F.rain>.02)col+=rainS(F.pos,rd,zm);}
+  if(F.breath>.01){vec2 e=(uv-vec2(.47,.98))*vec2(1.1,1.35);float g=smoothstep(.50,.05,length(e)),n=fbm(vec3(uv*vec2(4.2,3.2)+vec2(F.time*.10,F.time*.42),F.time*.35));col+=FLC*F.flPow*g*smoothstep(.38,.80,n)*F.breath*.00022;}}
+ vec3 b1=bl(q,1.),b2=bl(q,3.),b3=bl(q,5.);{float th=.16/F.exposure;vec3 B=b1*.40+b2*.35+b3*.25;float dirt=.55+.9*smoothstep(.45,.85,fbm(vec3(uv*vec2(7.,4.5),9.)));col=col*.95+B*.05; // só o que passa do limiar vaza: lampiões, olhos, água, foco
+ vec3 h=max(b1-th*1.4,0.)*.035+max(b2-th*.7,0.)*.075+max(b3-th*.35,0.)*.11*dirt;col+=h;}
+ // exposição automática da câmera
+ {float A=0.;for(int i=0;i<5;i++){vec2 o=i==0?vec2(0):vec2(i<3?float(i*2-3)*.13:0.,i>2?float(i*2-7)*.16:0.);A=max(A,lum(textureLod(simg[BLOOM],vec2(.5)+o,4.).rgb));}A*=F.exposure;col*=1./(1.+max(A-.14,0.)*3.4);}
+ col*=F.exposure*mix(1.,mix(.40,.20,clamp(F.fear*.7+F.pulse*.6,0.,1.)),smoothstep(.30-.12*F.fear,1.15,r2));col=vec3(curve(col.r),curve(col.g),curve(col.b));float L=lum(col);col=mix(vec3(L),col,mix(.55,.92,smoothstep(.0,.12,L)));col=pow(max(col,0.),vec3(1./2.2));
+ // ruído do sensor, só na sombra
+ {float f=float(F.frame%1024u);vec2 g=vec2(px);float n=h31(vec3(g,f))+h31(vec3(g+7.,f+3.))-1.;vec2 g2=g*1080./R.y*.31;vec3 cn=vec3(vn(vec3(g2,f*1.7)),vn(vec3(g2+31.,f*1.7)),vn(vec3(g2+67.,f*1.7)))-.5;float s=mix(.0165,.004,smoothstep(.04,.45,lum(col)));col+=n*s+cn*s*.5;} // grão fino, sem quadradinhos
+ if(F.blood>.01){float b=fbm(vec3(uv*vec2(5.,3.),4.))+length(uv-.5)*.95;float k=smoothstep(1.30-F.blood*.75,1.42-F.blood*.6,b+vn(vec3(uv*42.,1.))*.09);col=mix(col,vec3(.16,.004,.002)*(.35+col*1.4),k*.93);}
+ if(st>.01)col=mix(col,floor(col*10.)/10.,st*.35);
+ col*=1.-clamp(F.burn*1.3,0.,1.);col*=1.-F.fade;
+ vec4 ui=imageLoad(img[UI],px);col=mix(col,ui.rgb/max(ui.a,1e-3),ui.a*F.uiA);
+ imageStore(img[FINAL],px,vec4(clamp(col+(h31(vec3(vec2(px),F.frame))-.5)/255.,0.,1.),1));}

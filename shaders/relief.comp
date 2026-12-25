@@ -1,0 +1,13 @@
+#version 460
+#include "common.glsl"
+#include "ground.glsl"
+// ladrilho de solo: a = geom do terreno, geom de saída, i, j ; b = divisões, colunas do terreno
+layout(local_size_x=8,local_size_y=8) in;
+layout(buffer_reference,scalar) writeonly buffer VO{Vtx v[];};
+const float TS=2.4,HALF=352.;
+void main(){int N=b.x,w=b.y+1;ivec2 g=ivec2(gl_GlobalInvocationID.xy);if(any(greaterThan(g,ivec2(N))))return;vec2 p=(vec2(a.zw)+vec2(g)/float(N))*TS;float gs=2.*HALF/float(b.y);vec2 q=clamp((p+HALF)/gs,vec2(0),vec2(float(b.y)-1.001));ivec2 i=ivec2(q);vec2 f=q-vec2(i);
+ VB T=VB(Geoms(F.geoms).g[a.x].v);uint k=uint(i.y)*uint(w)+uint(i.x);Vtx A=T.v[k],B=T.v[k+1u],C=T.v[k+uint(w)],D=T.v[k+uint(w)+1u];
+ vec4 u=vec4((1.-f.x)*(1.-f.y),f.x*(1.-f.y),(1.-f.x)*f.y,f.x*f.y);float y=A.p.y*u.x+B.p.y*u.y+C.p.y*u.z+D.p.y*u.w;vec3 n=normalize(octd(unpackSnorm2x16(A.n))*u.x+octd(unpackSnorm2x16(B.n))*u.y+octd(unpackSnorm2x16(C.n))*u.z+octd(unpackSnorm2x16(D.n))*u.w);vec4 c=unpackUnorm4x8(A.c)*u.x+unpackUnorm4x8(B.c)*u.y+unpackUnorm4x8(C.c)*u.z+unpackUnorm4x8(D.c)*u.w;
+ vec2 uv=p*.42;float l=TS/float(N)*.42;gdx=vec2(l,0);gdy=vec2(0,l);vec4 W=gW(p,c);float H[4],G[4],hm=0.;for(int j=0;j<4;j++){H[j]=-1.;G[j]=0.;if(W[j]>.02){G[j]=gB(j,uv).a;H[j]=G[j]*.6+W[j];hm=max(hm,H[j]);}}
+ float s=0.,ws=0.;for(int j=0;j<4;j++){float e=max(H[j]-hm+.18,0.);s+=G[j]*e;ws+=e;}float h=s/max(ws,1e-4);h=mix(h,.36,pud(p,c,n.y,h));
+ Vtx o;o.p=vec3(p.x,y+.034+(h-.5)*GAMP,p.y);o.n=packSnorm2x16(octe(n));o.uv=0u;o.c=packUnorm4x8(c);VO(Geoms(F.geoms).g[a.y].v).v[uint(g.y)*uint(N+1)+uint(g.x)]=o;}
